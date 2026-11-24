@@ -137,6 +137,50 @@ test("Evidence exceeding 20,000 characters returns HTTP 413", async () => {
   });
 });
 
+test("Malformed JSON returns a clean HTTP 400 response", async () => {
+  await withServer(async (baseUrl) => {
+    const response = await fetch(`${baseUrl}${API_PATH}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: "{ invalid json",
+    });
+
+    const body = await response.json();
+
+    assert.equal(response.status, 400);
+    assert.equal(body.success, false);
+    assert.equal(
+      body.message,
+      "Request body contains invalid JSON."
+    );
+  });
+});
+
+test("Request bodies exceeding 100 KB return HTTP 413", async () => {
+  await withServer(async (baseUrl) => {
+    const response = await fetch(`${baseUrl}${API_PATH}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        content: "A".repeat(110000),
+      }),
+    });
+
+    const body = await response.json();
+
+    assert.equal(response.status, 413);
+    assert.equal(body.success, false);
+    assert.equal(
+      body.message,
+      "Request body exceeds the 100 KB limit."
+    );
+  });
+});
+
 test("Unknown API endpoints return HTTP 404", async () => {
   await withServer(async (baseUrl) => {
     const response = await fetch(`${baseUrl}/api/unknown`);
