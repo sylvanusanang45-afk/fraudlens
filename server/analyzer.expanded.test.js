@@ -116,6 +116,11 @@ const positiveCases = [
     expected: ["Payment destination change"],
   },
   {
+    name: "Detects a changed company bank account",
+    content: "Our company bank account has changed. Please use the new details for future invoices.",
+    expected: ["Payment destination change"],
+  },
+  {
     name: "Detects revised beneficiary details",
     content: "Our beneficiary account details have been revised. Update your vendor records and use the new beneficiary account for all outstanding invoices.",
     expected: ["Payment destination change"],
@@ -340,6 +345,10 @@ const negativeCases = [
     name: "Does not flag a legitimate recruitment process notice",
     content: "Your application has progressed to the interview stage. There are no fees associated with this recruitment process.",
   },
+  {
+    name: "Does not flag a routine company bank account mention",
+    content: "Our company bank account is available for viewing on the monthly financial statement.",
+  },
 
   // Ordinary security guidance
   {
@@ -392,7 +401,7 @@ for (const scenario of negativeCases) {
     assert.equal(
       result.indicators.length,
       0,
-      `Expected no indicators, but found: ${result.indicators.map((item) => item.name).join(", ")}`
+      `Expected no indicators, but found: ${result.indicators.map((item) => item.name).join(", ") || "none"}`
     );
 
     assert.equal(
@@ -402,7 +411,6 @@ for (const scenario of negativeCases) {
     );
   });
 }
-
 
 // Extraction and output integrity tests
 
