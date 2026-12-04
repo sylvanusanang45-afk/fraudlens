@@ -1,13 +1,13 @@
-
 {
   "name": "server",
   "version": "1.0.0",
-  "description": "FraudLens Investigation API",
+  "description": "FraudLens API",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
     "dev": "nodemon index.js",
-    "test": "node --test analyzer.test.js analyzer.expanded.test.js server.test.js"
+    "test": "node --test analyzer.test.js analyzer.expanded.test.js server.test.js intelligence.test.js case-store.test.js cases-api.test.js",
+    "test:cases": "node --test case-store.test.js"
   },
   "keywords": [],
   "author": "",

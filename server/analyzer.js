@@ -206,6 +206,51 @@ function extractUnique(regex, content) {
   return [...new Set(content.match(regex) || [])];
 }
 
+function cleanExtractedUrl(url) {
+  return url
+    .replace(/[.,!?;:)\]}>"'’”»。！？،؛]+$/gu, "")
+    .trim();
+}
+
+function getMatchedText(pattern, content) {
+  const match = content.match(pattern);
+
+  if (!match) return null;
+
+  const matchedText = match[0].trim();
+
+  if (matchedText.length <= 75) {
+    return matchedText;
+  }
+
+  const actionTargetPattern =
+    /\b(?:please\s+)?(?:confirm|verify|review|validate|update|reconfirm|send|provide|share|disclose|reveal|enter|submit|upload|pay|transfer|redirect|change|switch|reroute|install|download|scan|purchase|buy)\b[\s\S]{0,100}?\b(?:account|identity|details|information|payment profile|credentials|bank details|password|security pin|otp|verification code|beneficiary|payment|funds|money|gift cards?|bitcoin|cryptocurrency|remote access)\b/i;
+
+  const focusedMatch = matchedText.match(actionTargetPattern);
+
+  if (focusedMatch && focusedMatch[0].length <= 100) {
+    return focusedMatch[0].trim();
+  }
+
+  const actionIndex = matchedText.search(
+    /\b(?:confirm|verify|review|validate|update|reconfirm|send|provide|share|disclose|reveal|enter|submit|upload|pay|transfer|redirect|change|switch|reroute|install|download|scan|purchase|buy)\b/i
+  );
+
+  if (actionIndex > 0) {
+    const focusedText = matchedText.slice(actionIndex);
+
+    const connectorIndex = focusedText.search(
+      /\b(?:using|through|via|at|on)\b/i
+    );
+
+    if (connectorIndex > 20) {
+      return focusedText.slice(0, connectorIndex).trim();
+    }
+  }
+
+  return matchedText;
+}
+
 function isProtectiveOrAwarenessContent(content) {
   return new RegExp(
     String.raw`\b(?:security awareness|security training|awareness training|training example|example of a scam|example of phishing|warning signs|watch for|be alert|stay alert|be careful with|scammers? often|scammers? may|scammers? might|scammers? can|fraudsters? often|fraudsters? may|fraudsters? might|fraudsters? can|phishers? often|phishers? may|phishers? might|phishers? can|phishing messages often|phishing emails often|we will never ask you to|support will never ask you to|our support team will never ask you to|we do not ask you to|we won't ask you to|never share (?:your )?(?:otp|one[- ]time password|verification code)|do not share (?:this|your) (?:code|otp)|never install remote access|never download remote access|never pay with (?:a )?gift card|always verify .* through a trusted contact|never disclose (?:your )?(?:wallet )?(?:recovery phrase|seed phrase|private keys?)|never reveal (?:your )?(?:wallet )?(?:recovery phrase|seed phrase|private keys?))\b`,
@@ -219,8 +264,6 @@ function isConfirmationContent(content) {
       content
     );
 
-  // Only treat these as action requests when used as instructions.
-  // A completed transaction must not be mistaken for a request to transfer money.
   const containsActionRequest =
     /\b(?:please\s+)?(?:click|visit|open|send|provide|share|enter|submit|upload|disclose|pay|scan|purchase|buy)\b|\btransfer\s+(?:funds|money|payment|the funds|the money|the payment)\b|\bdeposit\s+(?:now|funds|money|the funds|the money)\b/i.test(
       content
@@ -286,6 +329,110 @@ function isRemoteAccessDisclaimer(content) {
   );
 }
 
+// Known brand labels used to identify some potentially misleading
+// subdomain structures. This is a limited heuristic, not a brand database.
+const knownBrandLabels = new Set([
+  "paypal",
+  "google",
+  "microsoft",
+  "apple",
+  "amazon",
+  "facebook",
+  "meta",
+  "instagram",
+  "whatsapp",
+  "netflix",
+  "ebay",
+  "stripe",
+  "wise",
+  "payoneer",
+  "binance",
+  "coinbase",
+  "dropbox",
+  "docusign",
+  "adobe",
+  "linkedin",
+  "twitter",
+  "tiktok",
+  "yahoo",
+  "icloud",
+  "outlook",
+  "gmail",
+  "chase",
+  "hsbc",
+  "barclays",
+  "santander",
+  "citi",
+  "wellfargo",
+  "bankofamerica",
+  "standardchartered",
+  "ecobank",
+  "mtn",
+  "vodafone",
+  "telecel",
+]);
+
+// A small set of common multi-label public suffixes.
+// This avoids treating domains such as paypal.co.uk as deceptive
+// merely because their registered domain has three labels.
+const commonMultiLabelSuffixes = new Set([
+  "co.uk",
+  "org.uk",
+  "ac.uk",
+  "gov.uk",
+  "com.au",
+  "net.au",
+  "org.au",
+  "co.nz",
+  "com.gh",
+  "com.sg",
+  "co.za",
+  "com.br",
+  "co.in",
+  "firm.in",
+  "net.in",
+  "org.in",
+  "com.mx",
+  "com.tr",
+  "com.cn",
+  "com.hk",
+  "com.tw",
+  "co.jp",
+  "ne.jp",
+  "or.jp",
+]);
+
+function getRegistrableDomainIndex(hostLabels) {
+  if (hostLabels.length < 2) {
+    return 0;
+  }
+
+  const lastTwoLabels = hostLabels.slice(-2).join(".");
+  const suffixLength = commonMultiLabelSuffixes.has(lastTwoLabels)
+    ? 2
+    : 1;
+
+  return Math.max(0, hostLabels.length - suffixLength - 1);
+}
+
+function isValidIpv4Address(hostname) {
+  const parts = hostname.split(".");
+
+  if (parts.length !== 4) {
+    return false;
+  }
+
+  return parts.every((part) => {
+    if (!/^\d{1,3}$/.test(part)) {
+      return false;
+    }
+
+    const value = Number(part);
+
+    return value >= 0 && value <= 255;
+  });
+}
+
 function inspectUrls(urls) {
   const findings = [];
 
@@ -309,57 +456,119 @@ function inspectUrls(urls) {
     try {
       const parsed = new URL(normalized);
       const hostname = parsed.hostname.toLowerCase();
+      const hostLabels = hostname.split(".");
 
-      if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(hostname)) {
+      // 1. Direct IP address links.
+      if (isValidIpv4Address(hostname)) {
         findings.push({
           name: "Direct IP address link",
-          description: `The link uses an IP address instead of a conventional domain: ${hostname}.`,
+          description: `The link uses an IP address instead of a conventional domain: ${hostname}. This makes the destination less recognizable, but does not independently establish malicious intent.`,
           severity: "medium",
           weight: 12,
+          matchedText: rawUrl,
         });
       }
 
+      // 2. Internationalized domain names.
       if (hostname.startsWith("xn--") || hostname.includes(".xn--")) {
         findings.push({
           name: "Internationalized domain name",
-          description: `The domain ${hostname} uses encoded international characters. Check for possible lookalike characters.`,
+          description: `The domain ${hostname} uses encoded international characters. Check whether visually similar characters could make the domain resemble another website.`,
           severity: "medium",
           weight: 15,
+          matchedText: rawUrl,
         });
       }
 
+      // 3. Unusual domain endings.
       if (/\.(zip|mov)$/i.test(hostname)) {
         findings.push({
           name: "Unusual domain ending",
           description: `The domain ${hostname} uses an ending that may deserve additional scrutiny.`,
           severity: "low",
           weight: 5,
+          matchedText: rawUrl,
         });
       }
 
+      // 4. URL shorteners.
       if (shortenedHosts.has(hostname)) {
         findings.push({
           name: "Shortened link",
           description:
-            "The link uses a URL-shortening service, so its final destination is not visible.",
+            "The link uses a URL-shortening service, so its final destination is not visible from the submitted URL alone.",
           severity: "medium",
           weight: 10,
+          matchedText: rawUrl,
         });
       }
 
+      // 5. Embedded URL credentials.
       if (parsed.username || parsed.password) {
         findings.push({
           name: "Unusual URL structure",
           description:
-            "The URL contains credentials before its domain.",
+            "The URL contains credentials before its domain. This formatting can be used to make a link's actual destination less obvious.",
           severity: "high",
           weight: 20,
+          matchedText: rawUrl,
         });
       }
 
-      const hostLabels = hostname.split(".");
+      // 6. Non-standard URL ports.
+      // HTTP normally uses 80 and HTTPS normally uses 443.
+      // Other explicitly supplied ports deserve inspection, but
+      // can also be legitimate application or development ports.
+      if (parsed.port && !["80", "443"].includes(parsed.port)) {
+        findings.push({
+          name: "Non-standard URL port",
+          description: `The URL explicitly uses port ${parsed.port}. This is not the default HTTP or HTTPS port and may warrant checking whether the destination is expected.`,
+          severity: "low",
+          weight: 8,
+          matchedText: rawUrl,
+        });
+      }
+
+      // 7. Potentially misleading brand-like subdomains.
+      // Example: paypal.com.fake-site.example
+      // The brand label appears before the registrable domain.
+      const registrableIndex =
+        getRegistrableDomainIndex(hostLabels);
+
+      const misleadingBrandLabels = hostLabels
+        .slice(0, registrableIndex)
+        .filter((label) => knownBrandLabels.has(label));
+
+      if (misleadingBrandLabels.length > 0) {
+        const matchedBrands = [...new Set(misleadingBrandLabels)];
+
+        findings.push({
+          name: "Potentially misleading brand subdomain",
+          description: `The hostname places a recognizable brand-like label (${matchedBrands.join(", ")}) in a subdomain rather than in the registrable domain. Check the actual registered domain carefully.`,
+          severity: "high",
+          weight: 20,
+          matchedText: rawUrl,
+        });
+      }
+
+      // 8. Deeply nested subdomain structure.
+      // This is a structural observation, not a verdict.
+      const subdomainCount = Math.max(0, registrableIndex);
+
+      if (subdomainCount >= 4) {
+        findings.push({
+          name: "Deeply nested subdomain structure",
+          description: `The hostname contains ${subdomainCount} subdomain levels before its registrable domain. Long nested hostnames can make the actual destination harder to recognize.`,
+          severity: "low",
+          weight: 5,
+          matchedText: rawUrl,
+        });
+      }
+
+      // 9. Financial and account-themed domain wording.
       const financialTerms =
         /\b(?:bank|banking|finance|financial|wallet|payment|pay|billing|card)\b/i;
+
       const verificationTerms =
         /\b(?:secure|verify|verification|validate|validation|login|signin|account|confirm|authentication)\b/i;
 
@@ -373,6 +582,7 @@ function inspectUrls(urls) {
             `The domain ${hostname} combines financial or account-related wording with verification or access-related wording. This naming pattern deserves scrutiny but does not establish who owns the domain.`,
           severity: "medium",
           weight: 12,
+          matchedText: rawUrl,
         });
       }
     } catch {
@@ -381,6 +591,7 @@ function inspectUrls(urls) {
         description: `This link could not be parsed reliably: ${rawUrl}`,
         severity: "low",
         weight: 5,
+        matchedText: rawUrl,
       });
     }
   }
@@ -401,6 +612,10 @@ function buildContextualConcerns(indicators, urls) {
       description:
         "The message combines an account-information request with instructions to use an external verification page. Verify the request through the organization's official app or independently sourced website.",
       severity: "medium",
+      supportingIndicators: [
+        "Unexpected verification request",
+        "External verification instruction",
+      ],
     });
   }
 
@@ -408,11 +623,22 @@ function buildContextualConcerns(indicators, urls) {
     has("Generic sender identity") &&
     (has("Unexpected verification request") || has("Payment pressure"))
   ) {
+    const supportingIndicators = ["Generic sender identity"];
+
+    if (has("Unexpected verification request")) {
+      supportingIndicators.push("Unexpected verification request");
+    }
+
+    if (has("Payment pressure")) {
+      supportingIndicators.push("Payment pressure");
+    }
+
     concerns.push({
       name: "Unverified sender making an account or payment request",
       description:
         "The sender uses a generic department identity while requesting an account or payment-related action. The sender's actual identity has not been established.",
       severity: "medium",
+      supportingIndicators,
     });
   }
 
@@ -420,11 +646,22 @@ function buildContextualConcerns(indicators, urls) {
     has("Unexpected payment process change") &&
     (has("Unexpected verification request") || urls.length > 0)
   ) {
+    const supportingIndicators = ["Unexpected payment process change"];
+
+    if (has("Unexpected verification request")) {
+      supportingIndicators.push("Unexpected verification request");
+    }
+
+    if (urls.length > 0) {
+      supportingIndicators.push("URL present in submitted evidence");
+    }
+
     concerns.push({
       name: "Payment-process change requiring verification",
       description:
         "A payment-system change is mentioned alongside an account review or external link. Confirm the change using a previously trusted contact method.",
       severity: "medium",
+      supportingIndicators,
     });
   }
 
@@ -437,6 +674,10 @@ function buildContextualConcerns(indicators, urls) {
       description:
         "A changed payment destination is combined with pressure to act. This pattern warrants independent verification before any transfer.",
       severity: "high",
+      supportingIndicators: [
+        "Payment destination change",
+        "Urgency or pressure",
+      ],
     });
   }
 
@@ -551,7 +792,7 @@ function analyzeEvidence({ content, type = "Auto-detect" }) {
   const urls = [
     ...new Set(
       extractUnique(URL_REGEX, contentWithoutEmails)
-        .map((url) => url.replace(/[.,!?;:)\]}]+$/g, ""))
+        .map(cleanExtractedUrl)
         .filter(Boolean)
     ),
   ];
@@ -560,7 +801,12 @@ function analyzeEvidence({ content, type = "Auto-detect" }) {
   const indicators = [];
 
   for (const rule of directRules) {
-    if (!rule.pattern.test(normalizedContent)) continue;
+    const matchedText = getMatchedText(
+      rule.pattern,
+      normalizedContent
+    );
+
+    if (!matchedText) continue;
     if (protective) continue;
 
     if (
@@ -612,17 +858,22 @@ function analyzeEvidence({ content, type = "Auto-detect" }) {
       severity: rule.severity,
       weight: rule.weight,
       category: "direct",
+      matchedText,
     });
   }
 
-  // A seed phrase is a sensitive-information request only when the
-  // surrounding message asks the recipient to disclose it.
+  const seedPhraseRequestPattern =
+    /\b(?:provide|send|share|disclose|reveal|enter|submit|give)\b.{0,60}\b(?:seed phrase|recovery phrase|wallet recovery phrase|secret phrase|mnemonic phrase)\b|\b(?:seed phrase|recovery phrase|wallet recovery phrase|secret phrase|mnemonic phrase)\b.{0,60}\b(?:provide|send|share|disclose|reveal|enter|submit|give)\b/i;
+
+  const seedPhraseMatch = getMatchedText(
+    seedPhraseRequestPattern,
+    normalizedContent
+  );
+
   if (
     !protective &&
     !routine &&
-    /\b(?:provide|send|share|disclose|reveal|enter|submit|give)\b.{0,60}\b(?:seed phrase|recovery phrase|wallet recovery phrase|secret phrase|mnemonic phrase)\b|\b(?:seed phrase|recovery phrase|wallet recovery phrase|secret phrase|mnemonic phrase)\b.{0,60}\b(?:provide|send|share|disclose|reveal|enter|submit|give)\b/i.test(
-      normalizedContent
-    ) &&
+    seedPhraseMatch &&
     !indicators.some(
       (item) => item.name === "Sensitive information request"
     )
@@ -634,11 +885,17 @@ function analyzeEvidence({ content, type = "Auto-detect" }) {
       severity: "high",
       weight: 30,
       category: "direct",
+      matchedText: seedPhraseMatch,
     });
   }
 
   for (const rule of contextRules) {
-    if (!rule.pattern.test(normalizedContent)) continue;
+    const matchedText = getMatchedText(
+      rule.pattern,
+      normalizedContent
+    );
+
+    if (!matchedText) continue;
     if (protective) continue;
 
     if (
@@ -660,6 +917,7 @@ function analyzeEvidence({ content, type = "Auto-detect" }) {
       severity: rule.severity,
       weight: rule.weight,
       category: "contextual",
+      matchedText,
     });
   }
 
@@ -672,6 +930,9 @@ function analyzeEvidence({ content, type = "Auto-detect" }) {
     /\b(?:urgent|urgently|immediately|asap|as soon as possible|today|before close of business|before cob|by end of day|right away|without delay|don't delay|do not delay|pay now|avoid cancellation|prevent cancellation)\b/i.test(
       normalizedContent
     );
+
+  const urgencyMatchPattern =
+    /\b(?:urgent|urgently|immediately|asap|as soon as possible|today|before close of business|before cob|by end of day|right away|without delay|don't delay|do not delay|pay now|avoid cancellation|prevent cancellation)\b/i;
 
   if (
     !protective &&
@@ -687,18 +948,25 @@ function analyzeEvidence({ content, type = "Auto-detect" }) {
       severity: "medium",
       weight: 15,
       category: "direct",
+      matchedText: getMatchedText(
+        urgencyMatchPattern,
+        normalizedContent
+      ),
     });
   }
 
-  const hasCodeThreat =
-    /\b(?:otp|one[- ]time (?:password|code)|verification code|security code)\b.{0,120}\b(?:suspend\w*|block\w*|clos\w*|lock\w*|restrict\w*|terminat\w*|disabl\w*)\b|\b(?:suspend\w*|block\w*|clos\w*|lock\w*|restrict\w*|terminat\w*|disabl\w*)\b.{0,120}\b(?:otp|one[- ]time (?:password|code)|verification code|security code)\b/i.test(
-      normalizedContent
-    );
+  const codeThreatPattern =
+    /\b(?:otp|one[- ]time (?:password|code)|verification code|security code)\b.{0,120}\b(?:suspend\w*|block\w*|clos\w*|lock\w*|restrict\w*|terminat\w*|disabl\w*)\b|\b(?:suspend\w*|block\w*|clos\w*|lock\w*|restrict\w*|terminat\w*|disabl\w*)\b.{0,120}\b(?:otp|one[- ]time (?:password|code)|verification code|security code)\b/i;
+
+  const codeThreatMatch = getMatchedText(
+    codeThreatPattern,
+    normalizedContent
+  );
 
   if (
     !protective &&
     !routine &&
-    hasCodeThreat &&
+    codeThreatMatch &&
     !indicators.some((item) => item.name === "Account threat")
   ) {
     indicators.push({
@@ -708,6 +976,7 @@ function analyzeEvidence({ content, type = "Auto-detect" }) {
       weight: 10,
       severity: "medium",
       category: "direct",
+      matchedText: codeThreatMatch,
     });
   }
 
