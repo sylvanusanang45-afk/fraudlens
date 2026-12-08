@@ -63,6 +63,18 @@ function buildCasePdf(item) {
   if (Array.isArray(external.matches) && external.matches.length) {
     external.matches.forEach((match, index) => lines.push(...wrap(`${index + 1}. ${match.matchType || "Source match"}: ${match.sourceRecord?.url || match.url || "URL unavailable"} (${match.sourceRecord?.reference || "No source reference"})`)));
   } else lines.push("No external source matches were recorded in this dossier.");
+  lines.push("", "MULTI-SOURCE THREAT INTELLIGENCE");
+  const providerIntel = intelligence.providerIntelligence || {};
+  const providers = Array.isArray(providerIntel.providers) ? providerIntel.providers : [];
+  if (!providers.length) lines.push("No multi-source provider results were recorded.");
+  providers.forEach((provider) => {
+    lines.push(...wrap(`${provider.name}: ${provider.status || "unknown"}; indicators checked: ${provider.indicatorsChecked || 0}; matches: ${provider.matchCount || 0}. ${provider.message || ""}`));
+    (provider.matches || []).forEach((match) => {
+      const detail = match.malware || match.signature || (match.malicious != null ? `${match.malicious} malicious / ${match.suspicious || 0} suspicious` : match.pulseCount != null ? `${match.pulseCount} OTX pulse(s)` : match.abuseConfidenceScore != null ? `${match.abuseConfidenceScore}% abuse confidence` : match.archivedScans ? `${match.resultCount || match.archivedScans.length} archived scan(s)` : "Source match");
+      lines.push(...wrap(`- ${match.indicator || "Indicator"}: ${detail}. ${match.reference || "No source reference"}`));
+    });
+  });
+  if (providerIntel.caveat) lines.push(...wrap(providerIntel.caveat));
   lines.push("", "RECOMMENDED NEXT STEPS");
   const nextSteps = intelligence.nextSteps || item.result?.recommendations || [];
   if (nextSteps.length) nextSteps.forEach((step, index) => lines.push(...wrap(`${index + 1}. ${typeof step === "string" ? step : step.description || step.title || JSON.stringify(step)}`)));

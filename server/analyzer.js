@@ -1,6 +1,5 @@
-
 const URL_REGEX =
-  /(?<![@\w.-])(?:https?:\/\/)?(?:[^\s/@:]+(?::[^\s/@]*)?@)?(?:\d{1,3}(?:\.\d{1,3}){3}|(?:[a-z0-9-]+\.)+[a-z]{2,})(?::\d+)?(?:\/[^\s<>"']*)?/gi;
+  /(?<![@\w.-])(?:https?:\/\/)(?:[^\s/@:]+(?::[^\s/@]*)?@)?(?:\d{1,3}(?:\.\d{1,3}){3}|(?:[a-z0-9-]+\.)+[a-z]{2,})(?::\d+)?(?:\/[^\s<>"']*)?|(?<![@\w.-])(?:www\.)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:\/[^\s<>"']*)?/gi;
 
 const EMAIL_REGEX =
   /(?<!:)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
@@ -1023,7 +1022,7 @@ function analyzeEvidence({ content, type = "Auto-detect" }) {
     recommendations: buildRecommendations(indicators, concerns, urls),
     limitations: [
       "This is a preliminary rule-based assessment, not a confirmed fraud determination.",
-      "No external threat intelligence databases are connected.",
+      "External threat intelligence checks depend on configured providers, supported indicator types, provider availability and API quotas.",,
       "A low score does not guarantee that evidence is legitimate.",
       "Contextual concerns are investigative leads, not proof of malicious intent.",
       "Domain ownership, reputation and destination safety have not been independently verified.",

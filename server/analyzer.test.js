@@ -94,7 +94,16 @@ test("Detects a direct IP address link", () => {
   );
 });
 
-// 5. Empty evidence validation
+// 5. Standalone IP address must not be extracted as a URL
+test("Does not extract a standalone IP address as a URL", () => {
+  const result = analyzeEvidence({
+    content: "Suspicious IP address: 8.8.8.8",
+  });
+
+  assert.equal(result.extractedEvidence.urls.length, 0);
+});
+
+// 6. Empty evidence validation
 test("Rejects empty evidence", () => {
   assert.throws(
     () => analyzeEvidence({ content: "   " }),
@@ -102,7 +111,7 @@ test("Rejects empty evidence", () => {
   );
 });
 
-// 6. Character limit validation
+// 7. Character limit validation
 test("Rejects evidence exceeding the character limit", () => {
   assert.throws(
     () => analyzeEvidence({ content: "a".repeat(20001) }),
@@ -110,7 +119,7 @@ test("Rejects evidence exceeding the character limit", () => {
   );
 });
 
-// 7. Score boundaries
+// 8. Score boundaries
 test("Keeps the score within the supported range", () => {
   const result = analyzeEvidence({
     content: "URGENT! Send money immediately. Your account will be closed.",
@@ -120,7 +129,7 @@ test("Keeps the score within the supported range", () => {
   assert.ok(result.assessment.score <= 100);
 });
 
-// 8. Shortened links
+// 9. Shortened links
 test("Detects shortened links", () => {
   const result = analyzeEvidence({
     content: "Review your account here: https://tinyurl.com/account-review",
@@ -131,7 +140,7 @@ test("Detects shortened links", () => {
   );
 });
 
-// 9. Encoded international domains
+// 10. Encoded international domains
 test("Detects encoded international domains", () => {
   const result = analyzeEvidence({
     content: "Visit https://xn--pple-43d.com/login",
@@ -142,7 +151,7 @@ test("Detects encoded international domains", () => {
   );
 });
 
-// 10. Unusual domain endings
+// 11. Unusual domain endings
 test("Flags unusual domain endings for further scrutiny", () => {
   const result = analyzeEvidence({
     content: "Download your statement at https://invoice-check.zip",
@@ -153,7 +162,7 @@ test("Flags unusual domain endings for further scrutiny", () => {
   );
 });
 
-// 11. Credentials embedded in URLs
+// 12. Credentials embedded in URLs
 test("Detects credentials embedded in a URL", () => {
   const result = analyzeEvidence({
     content: "Visit https://user:password@example.com/login",
@@ -164,7 +173,7 @@ test("Detects credentials embedded in a URL", () => {
   );
 });
 
-// 12. Unique URL and email extraction
+// 13. Unique URL and email extraction
 test("Extracts unique links and email addresses", () => {
   const result = analyzeEvidence({
     content: `Contact support at help@example.com.
@@ -181,7 +190,7 @@ test("Extracts unique links and email addresses", () => {
   ]);
 });
 
-// 13. Phone number extraction
+// 14. Phone number extraction
 test("Extracts phone number candidates", () => {
   const result = analyzeEvidence({
     content: "Call our support line at +1 202 555 0147.",
@@ -192,7 +201,7 @@ test("Extracts phone number candidates", () => {
   );
 });
 
-// 14. Routine banking verification
+// 15. Routine banking verification
 test("Does not flag a routine banking account verification notice", () => {
   const result = analyzeEvidence({
     content:
@@ -202,7 +211,7 @@ test("Does not flag a routine banking account verification notice", () => {
   assert.equal(result.indicators.length, 0);
 });
 
-// 15. Routine payment confirmation
+// 16. Routine payment confirmation
 test("Does not flag a routine payment confirmation", () => {
   const result = analyzeEvidence({
     content:
@@ -212,7 +221,7 @@ test("Does not flag a routine payment confirmation", () => {
   assert.equal(result.indicators.length, 0);
 });
 
-// 16. Routine password reset
+// 17. Routine password reset
 test("Does not flag a routine password reset confirmation", () => {
   const result = analyzeEvidence({
     content:
@@ -222,7 +231,7 @@ test("Does not flag a routine password reset confirmation", () => {
   assert.equal(result.indicators.length, 0);
 });
 
-// 17. Password request
+// 18. Password request
 test("Detects a request to share a password", () => {
   const result = analyzeEvidence({
     content: "Please share your password to verify your account.",
@@ -235,7 +244,7 @@ test("Detects a request to share a password", () => {
   );
 });
 
-// 18. Verification code request
+// 19. Verification code request
 test("Detects a request to enter a verification code", () => {
   const result = analyzeEvidence({
     content: "Enter your OTP to complete the verification process.",
@@ -248,7 +257,7 @@ test("Detects a request to enter a verification code", () => {
   );
 });
 
-// 19. Login credentials request
+// 20. Login credentials request
 test("Detects a request to provide login credentials", () => {
   const result = analyzeEvidence({
     content: "Provide your login credentials to restore access.",
@@ -261,7 +270,7 @@ test("Detects a request to provide login credentials", () => {
   );
 });
 
-// 20. Bank impersonation
+// 21. Bank impersonation
 test("Detects a bank message directing users to an external verification link", () => {
   const result = analyzeEvidence({
     content:
@@ -279,7 +288,7 @@ test("Detects a bank message directing users to an external verification link", 
   );
 });
 
-// 21. Delivery payment request
+// 22. Delivery payment request
 test("Detects a suspicious delivery payment request", () => {
   const result = analyzeEvidence({
     content:
@@ -289,7 +298,7 @@ test("Detects a suspicious delivery payment request", () => {
   assert.ok(result.indicators.length > 0);
 });
 
-// 22. Legitimate banking app instruction
+// 23. Legitimate banking app instruction
 test("Does not flag a normal instruction to use the official banking app", () => {
   const result = analyzeEvidence({
     content:
@@ -299,7 +308,7 @@ test("Does not flag a normal instruction to use the official banking app", () =>
   assert.equal(result.indicators.length, 0);
 });
 
-// 23. Changed payment details
+// 24. Changed payment details
 test("Detects an unexpected change to company payment details", () => {
   const result = analyzeEvidence({
     content:
@@ -315,7 +324,7 @@ test("Detects an unexpected change to company payment details", () => {
   );
 });
 
-// 24. Financial or account-themed domain
+// 25. Financial or account-themed domain
 test("Detects a domain combining financial and verification wording", () => {
   const result = analyzeEvidence({
     content:
@@ -329,7 +338,7 @@ test("Detects a domain combining financial and verification wording", () => {
   );
 });
 
-// 25. Ordinary domain with account-related wording
+// 26. Ordinary domain with account-related wording
 test("Does not flag a generic account review domain by itself", () => {
   const result = analyzeEvidence({
     content:
@@ -343,7 +352,7 @@ test("Does not flag a generic account review domain by itself", () => {
   );
 });
 
-// 26. Fake bank message requesting an OTP
+// 27. Fake bank message requesting an OTP
 test("Detects a fake bank message requesting an OTP", () => {
   const result = analyzeEvidence({
     content:
@@ -357,7 +366,7 @@ test("Detects a fake bank message requesting an OTP", () => {
   assert.ok(result.assessment.score > 0);
 });
 
-// 27. Mobile money wallet scam
+// 28. Mobile money wallet scam
 test("Detects a mobile money message requesting an OTP", () => {
   const result = analyzeEvidence({
     content:
@@ -372,7 +381,7 @@ test("Detects a mobile money message requesting an OTP", () => {
   );
 });
 
-// 28. Fake delivery fee request
+// 29. Fake delivery fee request
 test("Detects a suspicious delivery fee request", () => {
   const result = analyzeEvidence({
     content:
@@ -382,7 +391,7 @@ test("Detects a suspicious delivery fee request", () => {
   assert.ok(result.indicators.length > 0);
 });
 
-// 29. Business email compromise
+// 30. Business email compromise
 test("Detects an unexpected change to supplier payment instructions", () => {
   const result = analyzeEvidence({
     content:
@@ -396,7 +405,7 @@ test("Detects an unexpected change to supplier payment instructions", () => {
   );
 });
 
-// 30. Legitimate mobile money notification
+// 31. Legitimate mobile money notification
 test("Does not flag a routine mobile money payment confirmation", () => {
   const result = analyzeEvidence({
     content:
@@ -407,12 +416,11 @@ test("Does not flag a routine mobile money payment confirmation", () => {
   assert.equal(result.assessment.score, 0);
 });
 
-
 // ==========================================
 // BUSINESS EMAIL COMPROMISE TEST SCENARIOS
 // ==========================================
 
-// 31. Supplier invoice with revised beneficiary details
+// 32. Supplier invoice with revised beneficiary details
 test("Detects revised beneficiary details in a supplier invoice", () => {
   const result = analyzeEvidence({
     content:
@@ -426,7 +434,7 @@ test("Detects revised beneficiary details in a supplier invoice", () => {
   );
 });
 
-// 32. Executive impersonation and urgent transfer
+// 33. Executive impersonation and urgent transfer
 test("Detects suspicious executive payment instructions", () => {
   const result = analyzeEvidence({
     content:
@@ -440,7 +448,7 @@ test("Detects suspicious executive payment instructions", () => {
   assert.ok(names.includes("Unusual secrecy request"));
 });
 
-// 33. Supplier requests redirection of future payments
+// 34. Supplier requests redirection of future payments
 test("Detects a request to redirect future supplier payments", () => {
   const result = analyzeEvidence({
     content:
@@ -454,7 +462,7 @@ test("Detects a request to redirect future supplier payments", () => {
   );
 });
 
-// 34. Legitimate invoice with ordinary payment instructions
+// 35. Legitimate invoice with ordinary payment instructions
 test("Does not flag an ordinary supplier invoice with payment instructions", () => {
   const result = analyzeEvidence({
     content:

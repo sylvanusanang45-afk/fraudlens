@@ -136,3 +136,21 @@ test("does not include the raw submitted message in the dossier", () => {
   const dossier = createInvestigationDossier({ content: secret, type: "Message", analysis: baseAnalysis, feed });
   assert.equal(JSON.stringify(dossier).includes(secret), false);
 });
+
+test('adds explicit provider-match edges to the evidence relationship graph', () => {
+  const graph = buildRelationships(
+    { entities: [{ type: 'domain', value: 'example.org' }], brandIndicators: [] },
+    { matches: [] },
+    { providers: [{ id: 'virustotal', name: 'VirusTotal', matches: [{ indicator: 'example.org', type: 'domain', reference: 'https://www.virustotal.com/gui/domain/example.org' }] }] },
+  );
+  assert.equal(graph.edges.some((edge) => edge.relation === 'matched by VirusTotal'), true);
+  assert.equal(graph.nodes.some((node) => node.source === 'VirusTotal'), true);
+});
+
+test('extracts valid IP addresses and file-hash indicators into the evidence inventory', () => {
+  const result = extractIndicators('Observed host 8.8.8.8 and private host 192.168.1.4. SHA256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', { extractedEvidence: {} });
+  assert.equal(result.counts.ips, 2);
+  assert.equal(result.counts.fileHashes, 1);
+  assert.ok(result.entities.some((item) => item.type === 'ip' && item.value === '8.8.8.8'));
+  assert.ok(result.entities.some((item) => item.type === 'file_hash'));
+});

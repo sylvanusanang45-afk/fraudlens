@@ -48,11 +48,14 @@ import {
   GitBranch,
   ShieldAlert,
   CheckCircle2,
+  Sun,
+  Moon,
+  Hash,
 } from "lucide-react";
 import "./index.css";
 import "./investigation-intelligence.css";
 
-const API_URL = "http://localhost:5000";
+const API_URL = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
 
 const navigation = [
   {
@@ -174,58 +177,101 @@ function Sidebar({ close }) {
   );
 }
 
-function Topbar({ onMenu }) {
+function Topbar({ onMenu, theme, onToggleTheme }) {
   const location = useLocation();
+  const navigate = useNavigate();
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [notificationOpen, setNotificationOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [cases, setCases] = useState([]);
+  const [sources, setSources] = useState([]);
+  const [sourceLoadError, setSourceLoadError] = useState(false);
+  const [panelLoading, setPanelLoading] = useState(false);
 
   const active = navigation
     .flatMap((group) => group.items)
     .find((item) => item.path === location.pathname);
 
-  const pageName =
-    active?.name ||
-    (location.pathname === "/settings" ? "Settings" : location.pathname === "/cases" ? "Saved cases" : "Workspace");
+  const pageName = active?.name ||
+    (location.pathname === "/settings" ? "Settings" : "Workspace");
+
+  useEffect(() => {
+    if (!searchOpen && !notificationOpen) return;
+    let cancelled = false;
+    setPanelLoading(true);
+    const requests = [
+      fetch(`${API_URL}/api/cases`).then((r) => r.json()).catch(() => ({ success: false })),
+      fetch(`${API_URL}/api/intelligence/providers`).then((r) => r.json()).catch(() => ({ success: false })),
+    ];
+    Promise.all(requests).then(([casePayload, sourcePayload]) => {
+      if (cancelled) return;
+      if (casePayload.success) setCases(casePayload.data || []);
+      if (sourcePayload.success) setSources(sourcePayload.data || []);
+      setSourceLoadError(!sourcePayload.success);
+    }).finally(() => { if (!cancelled) setPanelLoading(false); });
+    return () => { cancelled = true; };
+  }, [searchOpen, notificationOpen]);
+
+  useEffect(() => {
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") { setSearchOpen(false); setNotificationOpen(false); }
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, []);
+
+  const pages = navigation.flatMap((group) => group.items);
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const pageResults = pages.filter((item) => !normalizedQuery || `${item.name} ${item.path}`.toLowerCase().includes(normalizedQuery));
+  const caseResults = cases.filter((item) => normalizedQuery && `${item.id} ${item.title} ${item.preview || ""} ${item.type || ""}`.toLowerCase().includes(normalizedQuery)).slice(0, 5);
+  const sourceIssues = sources.filter((source) => !source.public && !source.configured);
+
+  const openPage = (path) => { navigate(path); setSearchOpen(false); setNotificationOpen(false); setSearchQuery(""); };
 
   return (
-    <header className="topbar">
-      <div className="topbar-left">
-        <button
-          className="mobile-menu"
-          onClick={onMenu}
-          aria-label="Open menu"
-        >
-          <Menu size={20} />
-        </button>
-
-        <div className="breadcrumb">
-          <span>FRAUDLENS</span>
-          <i>/</i>
-          {pageName.toUpperCase()}
+    <>
+      <header className="topbar">
+        <div className="topbar-left">
+          <button className="mobile-menu" onClick={onMenu} aria-label="Open menu"><Menu size={20} /></button>
+          <div className="breadcrumb"><span>FRAUDLENS</span><i>/</i>{pageName.toUpperCase()}</div>
         </div>
-      </div>
-
-      <div className="topbar-right">
-        <div className="workspace-status">
-          <span className="status-dot" />
-          PREVIEW WORKSPACE
+        <div className="topbar-right">
+          <button className="theme-toggle" type="button" onClick={onToggleTheme} aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`} title={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}>
+            {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}<span>{theme === "dark" ? "Light" : "Dark"}</span>
+          </button>
+          <div className="workspace-status"><span className="status-dot" />INVESTIGATION WORKSPACE</div>
+          <button className={`icon-button ${searchOpen ? "utility-active" : ""}`} aria-label="Search FraudLens" aria-expanded={searchOpen} onClick={() => { setSearchOpen((value) => !value); setNotificationOpen(false); }}><Search size={18} /></button>
+          <button className={`icon-button notification-button ${notificationOpen ? "utility-active" : ""}`} aria-label="Notifications" aria-expanded={notificationOpen} onClick={() => { setNotificationOpen((value) => !value); setSearchOpen(false); }}><Bell size={18} />{sourceIssues.length > 0 && <span />}</button>
+          <button className="top-avatar" aria-label="Open settings" onClick={() => navigate("/settings")}>FL</button>
         </div>
+      </header>
 
-        <button className="icon-button" aria-label="Search">
-          <Search size={18} />
-        </button>
+      {searchOpen && <div className="utility-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setSearchOpen(false); }}>
+        <section className="utility-panel search-panel" role="dialog" aria-modal="true" aria-label="Search FraudLens">
+          <div className="utility-panel-heading"><div><span className="section-eyebrow">WORKSPACE SEARCH</span><h2>Find something.</h2></div><button onClick={() => setSearchOpen(false)} aria-label="Close search"><X size={18} /></button></div>
+          <label className="utility-search-input"><Search size={18} /><input autoFocus value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search pages, cases and investigations…" /></label>
+          <div className="utility-results">
+            <span className="utility-result-label">PAGES</span>
+            {pageResults.map((item) => <button key={item.path} onClick={() => openPage(item.path)}><item.icon size={16} /><span>{item.name}</span><small>{item.path}</small><ChevronRight size={15} /></button>)}
+            {normalizedQuery && <><span className="utility-result-label">SAVED CASES</span>{caseResults.map((item) => <button key={item.id} onClick={() => { navigate("/cases", { state: { searchQuery: item.title } }); setSearchOpen(false); setSearchQuery(""); }}><FileSearch size={16} /><span>{item.title}</span><small>{item.id}</small><ChevronRight size={15} /></button>)}</>}
+            {panelLoading && <p className="utility-muted">Searching your workspace…</p>}
+            {!panelLoading && normalizedQuery && !pageResults.length && !caseResults.length && <p className="utility-muted">No matching pages or saved cases. Try another search.</p>}
+          </div>
+          <div className="utility-hint">Press <kbd>Esc</kbd> to close</div>
+        </section>
+      </div>}
 
-        <button
-          className="icon-button notification-button"
-          aria-label="Notifications"
-        >
-          <Bell size={18} />
-          <span />
-        </button>
-
-        <button className="top-avatar" aria-label="Profile">
-          FL
-        </button>
-      </div>
-    </header>
+      {notificationOpen && <div className="utility-backdrop notification-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setNotificationOpen(false); }}>
+        <section className="utility-panel notification-panel" role="dialog" aria-modal="true" aria-label="Notifications">
+          <div className="utility-panel-heading"><div><span className="section-eyebrow">WORKSPACE ACTIVITY</span><h2>Notifications</h2></div><button onClick={() => setNotificationOpen(false)} aria-label="Close notifications"><X size={18} /></button></div>
+          {panelLoading ? <p className="utility-muted">Checking connected sources…</p> : sourceLoadError ? <div className="notification-item warning"><span><Info size={16} /></span><div><strong>Provider status unavailable</strong><p>FraudLens could not retrieve the provider configuration. Check the API connection and reopen this panel.</p><button onClick={() => openPage("/settings")}>Open source settings <ArrowUpRight size={13} /></button></div></div> : <>
+            {sourceIssues.length > 0 ? <div className="notification-item warning"><span><Info size={16} /></span><div><strong>{sourceIssues.length} provider{sourceIssues.length === 1 ? "" : "s"} need configuration</strong><p>{sourceIssues.map((source) => source.name).join(", ")} will be skipped until configured.</p><button onClick={() => openPage("/settings")}>Review intelligence sources <ArrowUpRight size={13} /></button></div></div> : <div className="notification-item success"><span><CheckCircle2 size={16} /></span><div><strong>Provider configuration looks good</strong><p>No unconfigured private API sources were reported by the backend.</p></div></div>}
+            <div className="notification-item"><span><FileSearch size={16} /></span><div><strong>{cases.length} saved case{cases.length === 1 ? "" : "s"}</strong><p>Your preserved investigations are available in case management.</p><button onClick={() => openPage("/cases")}>Open saved cases <ArrowUpRight size={13} /></button></div></div>
+          </>}
+          <div className="utility-hint">Live status is read from the FraudLens API when this panel opens.</div>
+        </section>
+      </div>}
+    </>
   );
 }
 
@@ -1887,41 +1933,46 @@ function GlobalRadar() {
   );
 }
 
-function Page({ title, eyebrow, description, icon: Icon, note }) {
-  return (
-    <div className="module-page">
-      <div className="module-heading">
-        <div className="module-icon">
-          <Icon size={25} />
-        </div>
+function ModuleHero({ eyebrow, title, description, icon: Icon = ShieldCheck, action, actionLabel = "Start an investigation" }) {
+  const navigate = useNavigate();
+  return <div className="module-heading"><div className="module-icon"><Icon size={25} /></div><div className="section-eyebrow">{eyebrow}</div><h1>{title}<em>.</em></h1><p>{description}</p>{action && <button className="investigate-button module-cta" onClick={() => navigate(action)}>{actionLabel}<ArrowUpRight size={15} /></button>}</div>;
+}
 
-        <div className="section-eyebrow">{eyebrow}</div>
+function ProtectionCentre() {
+  const navigate = useNavigate();
+  const checks = [
+    ["Verify the sender", "Check the full email address, phone number or account handle. Display names and logos can be copied."],
+    ["Inspect the destination", "Read the complete domain before opening a link. Be cautious of misspellings, shortened links and unexpected redirects."],
+    ["Confirm through another channel", "Contact the organization using a number or website you find independently—not details in the suspicious message."],
+    ["Pause payment pressure", "Treat urgency, secrecy, unusual payment methods and last-minute bank-detail changes as reasons to stop and verify."],
+    ["Protect access", "Never share passwords or one-time codes. Use multi-factor authentication and unique passwords."],
+    ["Preserve evidence", "Keep the original message, sender details, URLs, timestamps and transaction references before deleting anything."]
+  ];
+  return <div className="module-page"><ModuleHero eyebrow="BEFORE YOU ACT / PERSONAL SAFETY" title="Protection centre" description="A practical checkpoint for messages, links, payments and requests that ask you to trust quickly." action="/investigate" /><div className="module-section-head"><div><span className="section-eyebrow">A QUICK SAFETY ROUTINE</span><h2>Six checks before you act.</h2><p>Use these steps alongside evidence-based investigation. No single check can guarantee that something is safe.</p></div></div><div className="module-check-grid">{checks.map(([title, body], index) => <article className="module-check-card" key={title}><span className="module-step">0{index + 1}</span><div><h3>{title}</h3><p>{body}</p></div><CheckCircle2 size={18} /></article>)}</div><div className="module-callout"><ShieldAlert size={20} /><div><strong>Already shared money or account access?</strong><p>Don't wait for an investigation to finish. Contact your bank or service provider through an official channel and secure the affected account.</p></div><button onClick={() => navigate("/response")}>See response steps <ArrowUpRight size={14} /></button></div></div>;
+}
 
-        <h1>
-          {title}
-          <em>.</em>
-        </h1>
+function ResponseGuide() {
+  const steps = [
+    ["Stop further contact and payments", "Do not send additional money, codes, documents or remote-access permissions. Avoid confronting a suspected scammer."],
+    ["Contact your bank or payment provider", "Use the official app, card number or independently verified website. Ask whether a transfer can be stopped, recalled or disputed."],
+    ["Secure affected accounts", "Change compromised passwords from a trusted device, sign out other sessions, enable multi-factor authentication and review recovery details."],
+    ["Preserve the evidence", "Save message screenshots, original emails, full URLs, phone numbers, usernames, receipts, transaction IDs and dates. Keep originals where possible."],
+    ["Report through official channels", "Report the incident to the relevant platform, financial institution and appropriate national cybercrime or law-enforcement authority."],
+    ["Watch for recovery scams", "Be wary of anyone promising guaranteed refunds or asking for an upfront fee, seed phrase, password or one-time code to recover funds."]
+  ];
+  return <div className="module-page"><ModuleHero eyebrow="WHEN SOMETHING HAS HAPPENED / INCIDENT RESPONSE" title="Response guide" description="A calm, ordered response can limit further loss and preserve the information needed for a proper report." action="/investigate" actionLabel="Document what happened" /><div className="response-timeline">{steps.map(([title, body], index) => <article className="response-step" key={title}><span className="response-step-number">{index + 1}</span><div><span className="section-eyebrow">STEP 0{index + 1}</span><h3>{title}</h3><p>{body}</p></div></article>)}</div><div className="module-callout urgent"><LifeBuoy size={20} /><div><strong>If you are in immediate danger or facing an active financial loss</strong><p>Contact your bank, payment provider or local emergency/law-enforcement service directly. FraudLens is an investigative aid, not an emergency response service.</p></div></div></div>;
+}
 
-        <p>{description}</p>
-      </div>
-
-      <div className="module-status">
-        <div className="module-status-icon">
-          <Clock3 size={18} />
-        </div>
-
-        <div>
-          <strong>This part of the picture is still being built.</strong>
-          <p>
-            {note ||
-              "The interface is in place. Its data sources and working intelligence features will be connected in a later development stage."}
-          </p>
-        </div>
-
-        <span className="module-status-tag">IN DEVELOPMENT</span>
-      </div>
-    </div>
-  );
+function BusinessSecurity() {
+  const scenarios = [
+    ["Supplier bank-detail changes", "Independently verify account changes with a known contact before paying an invoice."],
+    ["Executive or staff impersonation", "Confirm unusual requests for gift cards, transfers, payroll changes or confidential files through a second channel."],
+    ["Invoice and payment fraud", "Compare invoice numbers, beneficiary names, domains, amounts and payment instructions against trusted records."],
+    ["Vendor and website risk", "Review unexpected login pages, new vendor portals, attachments and links before staff enter credentials or upload data."],
+    ["Recruitment and contractor scams", "Check whether fees, equipment purchases, identity requests or payment arrangements are consistent with a legitimate hiring process."],
+    ["Account compromise", "Revoke suspicious sessions and tokens, reset credentials, review mailbox forwarding rules and preserve relevant audit logs."]
+  ];
+  return <div className="module-page"><ModuleHero eyebrow="PROTECT THE WAY YOU WORK / BUSINESS RISK" title="Business security" description="A practical review desk for payment changes, supplier impersonation, suspicious vendor links and staff-targeted requests." action="/investigate" actionLabel="Review a business-related signal" /><div className="module-section-head"><div><span className="section-eyebrow">COMMON BUSINESS EXPOSURES</span><h2>Where to slow things down.</h2><p>Use independent verification and documented approval paths for high-impact requests.</p></div></div><div className="module-check-grid business-grid">{scenarios.map(([title, body], index) => <article className="module-check-card" key={title}><span className="module-step">0{index + 1}</span><div><h3>{title}</h3><p>{body}</p></div><Building2 size={18} /></article>)}</div><div className="module-callout"><LockKeyhole size={20} /><div><strong>Keep sensitive business information out of public lookups.</strong><p>Only submit evidence you are authorized to share. FraudLens extracts supported indicators for provider checks; avoid including passwords, access tokens, private customer data or confidential documents.</p></div></div></div>;
 }
 
 function CategoryLabel({ category }) {
@@ -2044,6 +2095,8 @@ function EvidenceInventory({ inventory }) {
     { key: "domain", title: "Domains", description: "Hostnames found in links or email addresses", icon: Globe2 },
     { key: "email", title: "Email addresses", description: "Email identities present in the evidence", icon: AtSign },
     { key: "phone", title: "Phone numbers", description: "Number strings extracted from the evidence", icon: Phone },
+    { key: "ip", title: "IP addresses", description: "Valid IPv4 and IPv6 addresses found in the evidence", icon: Network },
+    { key: "file_hash", title: "File hashes", description: "MD5, SHA1 and SHA256 hash-shaped values", icon: Hash },
     { key: "crypto_wallet", title: "Crypto wallets", description: "Recognized wallet-address formats", icon: Wallet },
     { key: "bank_account", title: "Bank identifiers", description: "IBAN values that passed checksum validation", icon: CreditCard },
   ];
@@ -2134,6 +2187,47 @@ function IntelligenceMatches({ intelligence }) {
   );
 }
 
+function ProviderIntelligence({ intelligence }) {
+  if (!intelligence) return null;
+  const providers = intelligence.providers || [];
+  const formatStatus = (status) => status === "connected" ? "CONNECTED" : status === "degraded" ? "PARTIAL RESULTS" : status === "not_configured" ? "NOT CONFIGURED" : status === "not_checked" ? "NO APPLICABLE INDICATORS" : "UNAVAILABLE";
+  return (
+    <section className="dossier-section provider-intelligence-section">
+      <div className="dossier-section-heading">
+        <div><div className="section-eyebrow">MULTI-SOURCE THREAT INTELLIGENCE</div><h3>Independent sources. Separate findings.</h3><p>Extracted public indicators are checked against specialist sources. Raw evidence text is not submitted to these providers.</p></div>
+        <span className="dossier-count-label">{intelligence.summary?.matches || 0} SOURCE MATCHES</span>
+      </div>
+      <div className="provider-extraction-summary">
+        <span>{intelligence.extracted?.urls || 0} URLs</span><span>{intelligence.extracted?.domains || 0} domains</span><span>{intelligence.extracted?.publicIps || 0} public IPs</span><span>{intelligence.extracted?.fileHashes || 0} file hashes</span>
+      </div>
+      <div className="provider-grid">
+        {providers.map((provider) => (
+          <article className="provider-card" key={provider.id}>
+            <div className="provider-card-top"><strong>{provider.name}</strong><span className={`provider-status ${provider.status}`}>{formatStatus(provider.status)}</span></div>
+            <p>{provider.scope}</p>
+            <div className="provider-card-metrics"><span><b>{provider.indicatorsChecked || 0}</b> checked</span><span><b>{provider.matchCount || 0}</b> matches</span></div>
+            {provider.message && <small className="provider-message">{provider.message}</small>}
+            {(provider.matches || []).length > 0 && <div className="provider-match-list">{provider.matches.slice(0, 5).map((match, index) => (
+              <div className="provider-match" key={`${match.indicator}-${index}`}>
+                <code>{match.indicator}</code>
+                {match.pulseCount != null && <span>{match.pulseCount} OTX pulse(s)</span>}
+                {match.abuseConfidenceScore != null && <span>{match.abuseConfidenceScore}% abuse confidence · {match.totalReports} reports</span>}
+                {match.malicious != null && <span>{match.malicious} malicious · {match.suspicious} suspicious detections</span>}
+                {match.archivedScans && <span>{match.resultCount} archived scan result(s)</span>}
+                {match.malware && <span>{match.malware} · {match.threatType || "Malware IOC"}</span>}
+                {match.signature && <span>{match.signature} · {match.fileType || "Known malware sample"}</span>}
+                {match.reference && <a href={match.reference} target="_blank" rel="noreferrer">View source record <ExternalLink size={12} /></a>}
+              </div>
+            ))}</div>}
+            {provider.checkedAt && <small className="provider-checked">Checked {new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" }).format(new Date(provider.checkedAt))}</small>}
+          </article>
+        ))}
+      </div>
+      <p className="dossier-source-caveat">{intelligence.caveat}</p>
+    </section>
+  );
+}
+
 function EvidenceRelationships({ relationships }) {
   const nodes = relationships?.nodes || [];
   const edges = relationships?.edges || [];
@@ -2206,7 +2300,7 @@ function InvestigationDossier({ result }) {
       <div className="dossier-metric-row">
         <div><span>WARNING INDICATORS</span><strong>{risk.warningIndicatorCount ?? findings.length}</strong><small>Rule-based findings</small></div>
         <div><span>CONTEXTUAL CONCERNS</span><strong>{risk.contextualConcernCount ?? concerns.length}</strong><small>Combined signals</small></div>
-        <div><span>EXTERNAL MATCHES</span><strong>{risk.externalMatchCount ?? 0}</strong><small>URLhaus records</small></div>
+        <div><span>URLHAUS MATCHES</span><strong>{risk.externalMatchCount ?? 0}</strong><small>Malware URL feed records</small></div>
         <div><span>EXTRACTED ENTITIES</span><strong>{inventory.entities?.length || 0}</strong><small>Distinct evidence values</small></div>
       </div>
 
@@ -2225,6 +2319,7 @@ function InvestigationDossier({ result }) {
       </section>
 
       <IntelligenceMatches intelligence={dossier.externalIntelligence} />
+      <ProviderIntelligence intelligence={dossier.providerIntelligence} />
 
       <EvidenceRelationships relationships={dossier.relationships} />
 
@@ -2356,8 +2451,9 @@ function InvestigationPage() {
 }
 function CaseManagement() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [cases, setCases] = useState([]);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(location.state?.searchQuery || "");
   const [status, setStatus] = useState("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -2377,6 +2473,10 @@ function CaseManagement() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (location.state?.searchQuery) setQuery(location.state.searchQuery);
+  }, [location.state?.searchQuery]);
 
   useEffect(() => { loadCases(); }, [query, status]);
 
@@ -2595,8 +2695,61 @@ function ThreatConnections() {
   );
 }
 
+function ProviderSettings() {
+  const [sources, setSources] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    fetch(`${API_URL}/api/intelligence/providers`)
+      .then(async (response) => {
+        const payload = await response.json();
+        if (!response.ok || !payload.success) throw new Error(payload.message || "Provider configuration could not be loaded.");
+        if (active) setSources(payload.data || []);
+      })
+      .catch((requestError) => { if (active) setError(requestError.message || "Provider configuration could not be loaded."); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  return (
+    <div className="inner-page provider-settings-page">
+      <div className="section-eyebrow">WORKSPACE CONFIGURATION</div>
+      <h1>Intelligence <em>sources.</em></h1>
+      <p className="inner-intro">See which external sources are configured on the backend. API credentials are never returned to the browser.</p>
+      {loading && <div className="provider-settings-state">Checking provider configuration…</div>}
+      {error && <div className="investigation-error"><strong>Could not check provider configuration</strong><p>{error}</p><small>Make sure the FraudLens API is running and refresh this page.</small></div>}
+      {!loading && !error && <>
+        <div className="provider-settings-grid">
+          {sources.map((source) => <article className="provider-settings-card" key={source.id}>
+            <div className="provider-settings-top"><strong>{source.name}</strong><span className={source.public ? "public-source" : source.configured ? "configured" : "not-configured"}>{source.public ? "PUBLIC FEED" : source.configured ? "CONFIGURED" : "API KEY NEEDED"}</span></div>
+            <p>{source.scope}</p>
+            <a href={source.documentation} target="_blank" rel="noreferrer">API documentation <ExternalLink size={13} /></a>
+          </article>)}
+        </div>
+        <div className="case-storage-note"><Info size={16} /><p>Add provider credentials to <code>server/.env</code> on the backend host, then restart the API. Never add provider credentials to frontend variables or commit them to Git. The shared abuse.ch key enables both ThreatFox and MalwareBazaar.</p></div>
+      </>}
+    </div>
+  );
+}
+
+function NotFoundPage() {
+  const navigate = useNavigate();
+  return <div className="module-page"><ModuleHero eyebrow="WORKSPACE / PAGE NOT FOUND" title="That page isn't here" description="The address may have changed, or the page may no longer exist. Your investigations and saved cases are still available from the workspace navigation." action="/" actionLabel="Return to overview" /><button className="investigate-button" onClick={() => navigate("/investigate")}>Start an investigation <ArrowUpRight size={15} /></button></div>;
+}
+
 function AppLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [theme, setTheme] = useState(() => {
+    try { return localStorage.getItem("fraudlens-theme") || "dark"; }
+    catch { return "dark"; }
+  });
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem("fraudlens-theme", theme); } catch {}
+  }, [theme]);
 
   const close = () => setMenuOpen(false);
 
@@ -2615,7 +2768,7 @@ function AppLayout() {
       </div>
 
       <main className="main-area">
-        <Topbar onMenu={() => setMenuOpen(true)} />
+        <Topbar onMenu={() => setMenuOpen(true)} theme={theme} onToggleTheme={() => setTheme((current) => current === "dark" ? "light" : "dark")} />
 
         <div className="page-content">
           <Routes>
@@ -2631,59 +2784,18 @@ function AppLayout() {
             <Route path="/network" element={<ThreatConnections />} />
             <Route path="/cases" element={<CaseManagement />} />
 
-            <Route
-              path="/protection"
-              element={
-                <Page
-                  title="Protection centre"
-                  eyebrow="BEFORE YOU ACT"
-                  description="A place to examine risk before you send money, share information or trust an unfamiliar service."
-                  icon={ShieldCheck}
-                />
-              }
-            />
+            <Route path="/protection" element={<ProtectionCentre />} />
+            <Route path="/response" element={<ResponseGuide />} />
+            <Route path="/business" element={<BusinessSecurity />} />
 
-            <Route
-              path="/response"
-              element={
-                <Page
-                  title="Response guide"
-                  eyebrow="WHEN SOMETHING HAS HAPPENED"
-                  description="Clear next steps for preserving evidence, securing accounts and knowing who to contact after a suspected scam."
-                  icon={LifeBuoy}
-                />
-              }
-            />
-
-            <Route
-              path="/business"
-              element={
-                <Page
-                  title="Business security"
-                  eyebrow="PROTECT THE WAY YOU WORK"
-                  description="Investigate supplier changes, invoice irregularities, payment requests and attempts to impersonate your business."
-                  icon={Building2}
-                />
-              }
-            />
-
-            <Route
-              path="/settings"
-              element={
-                <Page
-                  title="Settings"
-                  eyebrow="YOUR WORKSPACE"
-                  description="Workspace preferences, privacy controls and future integrations will live here."
-                  icon={Settings}
-                />
-              }
-            />
+            <Route path="/settings" element={<ProviderSettings />} />
+            <Route path="*" element={<NotFoundPage />} />
           </Routes>
 
           <footer className="app-footer">
             <span>FRAUDLENS © 2026</span>
             <span>LOOK CLOSER. MAKE BETTER CALLS.</span>
-            <span>EARLY BUILD / PREVIEW</span>
+            <span>MULTI-SOURCE INTELLIGENCE</span>
           </footer>
         </div>
       </main>

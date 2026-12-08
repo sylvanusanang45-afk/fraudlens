@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import "./GlobalRadarDashboard.css";
 
-const API_URL = "http://localhost:5000";
+const API_URL = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/+$/, "");
 const dateLabel = (value) => {
   if (!value) return "Date unavailable";
   const date = new Date(value);

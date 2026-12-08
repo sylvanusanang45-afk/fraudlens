@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node index.js",
     "dev": "nodemon index.js",
-    "test": "node --test analyzer.test.js analyzer.expanded.test.js server.test.js intelligence.test.js case-store.test.js cases-api.test.js",
+    "test": "node --test analyzer.test.js analyzer.expanded.test.js server.test.js intelligence.test.js case-store.test.js cases-api.test.js provider-intelligence.test.js",
     "test:cases": "node --test case-store.test.js"
   },
   "keywords": [],
@@ -22,5 +22,13 @@
   },
   "devDependencies": {
     "nodemon": "^3.1.14"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "overrides": {
+    "nodemon": {
+      "minimatch": "11.0.11"
+    }
   }
 }
